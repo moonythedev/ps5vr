@@ -2,7 +2,8 @@ name: Build Quest APK
 
 on:
 push:
-branches: [main]
+branches:
+- main
 workflow_dispatch:
 
 jobs:
@@ -17,40 +18,35 @@ steps:
     with:
       distribution: temurin
       java-version: "17"
+  - name: Install unzip
+    run: sudo apt-get update && sudo apt-get install -y unzip
   - name: Extract ZIP
     run: |
-      sudo apt-get update
-      sudo apt-get install -y unzip
       mkdir -p extracted
-      ZIP_FILE=$(find . -maxdepth 1 -name "*.zip" | head -n 1)
+      ZIP_FILE=$(find . -maxdepth 1 -type f -name "*.zip" | head -n 1)
       if [ -n "$ZIP_FILE" ]; then
-        echo "Extracting $ZIP_FILE"
         unzip -oq "$ZIP_FILE" -d extracted
       else
-        echo "No ZIP found, using repository files"
+        echo "No ZIP found"
       fi
   - name: Locate Android project
     run: |
-      PROJECT_DIR=$(find extracted . \
-        -type f \( -name settings.gradle -o -name settings.gradle.kts \) \
-        -not -path "./.git/*" \
-        -not -path "./extracted/*/extracted/*" \
-        -print -quit)
-      if [ -z "$PROJECT_DIR" ]; then
-        echo "No Gradle Android project found"
+      PROJECT_FILE=$(find . -type f \( -name settings.gradle -o -name settings.gradle.kts \) \
+        -not -path "./.git/*" | head -n 1)
+      if [ -z "$PROJECT_FILE" ]; then
+        echo "No Gradle project found"
         exit 1
       fi
-      echo "PROJECT_PATH=$(dirname "$PROJECT_DIR")" >> "$GITHUB_ENV"
+      echo "PROJECT_PATH=$(dirname "$PROJECT_FILE")" >> "$GITHUB_ENV"
   - name: Build release APK
     run: |
       cd "$PROJECT_PATH"
-      if [ -f gradlew ]; then
-        chmod +x gradlew
-        ./gradlew assembleRelease --stacktrace
-      else
+      if [ ! -f gradlew ]; then
         echo "Gradle wrapper missing"
         exit 1
       fi
+      chmod +x gradlew
+      ./gradlew assembleRelease --stacktrace
   - name: Upload APK
     uses: actions/upload-artifact@v4
     with:
