@@ -1,37 +1,59 @@
 name: Build Quest APK
 
 on:
-  push:
-    branches: [main]
-  workflow_dispatch:
+push:
+branches: [main]
+workflow_dispatch:
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
+build:
+runs-on: ubuntu-latest
 
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "9.4.1"
-
-      - name: Make sure a debug keystore exists
-        run: |
-          mkdir -p ~/.android
-          [ -f ~/.android/debug.keystore ] || keytool -genkeypair -v \
-            -keystore ~/.android/debug.keystore -storepass android \
-            -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
-            -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-
-      - name: Build release APK
-        run: gradle assembleRelease --stacktrace
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: PS5Port-apk
-          path: app/build/outputs/apk/release/*.apk
+steps:
+  - name: Checkout repository
+    uses: actions/checkout@v4
+  - name: Setup Java
+    uses: actions/setup-java@v5
+    with:
+      distribution: temurin
+      java-version: "17"
+  - name: Extract ZIP
+    run: |
+      sudo apt-get update
+      sudo apt-get install -y unzip
+      mkdir -p extracted
+      ZIP_FILE=$(find . -maxdepth 1 -name "*.zip" | head -n 1)
+      if [ -n "$ZIP_FILE" ]; then
+        echo "Extracting $ZIP_FILE"
+        unzip -oq "$ZIP_FILE" -d extracted
+      else
+        echo "No ZIP found, using repository files"
+      fi
+  - name: Locate Android project
+    run: |
+      PROJECT_DIR=$(find extracted . \
+        -type f \( -name settings.gradle -o -name settings.gradle.kts \) \
+        -not -path "./.git/*" \
+        -not -path "./extracted/*/extracted/*" \
+        -print -quit)
+      if [ -z "$PROJECT_DIR" ]; then
+        echo "No Gradle Android project found"
+        exit 1
+      fi
+      echo "PROJECT_PATH=$(dirname "$PROJECT_DIR")" >> "$GITHUB_ENV"
+  - name: Build release APK
+    run: |
+      cd "$PROJECT_PATH"
+      if [ -f gradlew ]; then
+        chmod +x gradlew
+        ./gradlew assembleRelease --stacktrace
+      else
+        echo "Gradle wrapper missing"
+        exit 1
+      fi
+  - name: Upload APK
+    uses: actions/upload-artifact@v4
+    with:
+      name: PS5Port-apk
+      path: "**/build/outputs/apk/release/*.apk"
+      if-no-files-found: error
