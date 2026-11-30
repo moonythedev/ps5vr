@@ -1,55 +1,51 @@
 name: Build Quest APK
 
 on:
-push:
-branches:
-- main
-workflow_dispatch:
+  push:
+    branches: [main]
+  workflow_dispatch:
 
 jobs:
-build:
-runs-on: ubuntu-latest
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
 
-steps:
-  - name: Checkout repository
-    uses: actions/checkout@v4
-  - name: Setup Java
-    uses: actions/setup-java@v5
-    with:
-      distribution: temurin
-      java-version: "17"
-  - name: Install unzip
-    run: sudo apt-get update && sudo apt-get install -y unzip
-  - name: Extract ZIP
-    run: |
-      mkdir -p extracted
-      ZIP_FILE=$(find . -maxdepth 1 -type f -name "*.zip" | head -n 1)
-      if [ -n "$ZIP_FILE" ]; then
-        unzip -oq "$ZIP_FILE" -d extracted
-      else
-        echo "No ZIP found"
-      fi
-  - name: Locate Android project
-    run: |
-      PROJECT_FILE=$(find . -type f \( -name settings.gradle -o -name settings.gradle.kts \) \
-        -not -path "./.git/*" | head -n 1)
-      if [ -z "$PROJECT_FILE" ]; then
-        echo "No Gradle project found"
-        exit 1
-      fi
-      echo "PROJECT_PATH=$(dirname "$PROJECT_FILE")" >> "$GITHUB_ENV"
-  - name: Build release APK
-    run: |
-      cd "$PROJECT_PATH"
-      if [ ! -f gradlew ]; then
-        echo "Gradle wrapper missing"
-        exit 1
-      fi
-      chmod +x gradlew
-      ./gradlew assembleRelease --stacktrace
-  - name: Upload APK
-    uses: actions/upload-artifact@v4
-    with:
-      name: PS5Port-apk
-      path: "**/build/outputs/apk/release/*.apk"
-      if-no-files-found: error
+      - name: Extract PS5Port.zip (if present)
+        run: |
+          if [ -f PS5Port.zip ]; then
+            mkdir -p work
+            unzip -q PS5Port.zip -d work
+            PROJECT_DIR=$(dirname "$(find work -name settings.gradle.kts | head -n1)")
+          else
+            PROJECT_DIR=.
+          fi
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Project is in: $PROJECT_DIR"
+          ls "$PROJECT_DIR"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.4.1"
+
+      - name: Make sure a debug keystore exists
+        run: |
+          mkdir -p ~/.android
+          [ -f ~/.android/debug.keystore ] || keytool -genkeypair -v \
+            -keystore ~/.android/debug.keystore -storepass android \
+            -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
+            -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Build release APK
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: gradle assembleRelease --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PS5Port-apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/release/*.apk
